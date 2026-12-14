@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Radius Chess</title>
+<style>
+  body { font-family: sans-serif; background: #262421; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 10px; }
+  .box { background: #302e2b; padding: 22px; border-radius: 10px; text-align: center; max-width: 400px; width: 100%; }
+  select, button { width: 100%; padding: 11px; margin: 5px 0 10px; border-radius: 6px; border: none; font-size: 15px; font-weight: bold; box-sizing: border-box; }
+  select { background: #1e1d1b; color: #fff; border: 1px solid #555; }
+  .btn-go { background: #81b64c; color: #fff; cursor: pointer; font-size: 16px; }
+  .btn-sec { background: #4a4742; color: #fff; cursor: pointer; font-size: 13px; }
+  #setup, #rules, #game { display: none; flex-direction: column; align-items: center; }
+  .bar { display: flex; justify-content: space-between; width: 100%; max-width: 460px; background: #302e2b; padding: 8px 12px; border-radius: 6px; margin: 4px 0; box-sizing: border-box; border: 2px solid transparent; }
+  .bar.on { border-color: #81b64c; }
+  canvas { background: #f4f1ea; border: 4px solid #3d3a36; border-radius: 6px; touch-action: none; max-width: 100%; }
+  #msg { margin-top: 6px; font-size: 13px; color: #e2b714; text-align: center; }
+</style>
+</head>
+<body>
+  <div id="title" class="box">
+    <h1 style="margin:0 0 4px 0;color:#e2b714">♔ RADIUS CHESS</h1>
+    <p style="margin:0 0 18px 0;font-size:12px;color:#aaa">Papan Tanpa Kotak • Ukur Ketepatan Langkahmu</p>
+    <button class="btn-go" onclick="scr('setup')">▶ PLAY</button>
+    <button class="btn-sec" onclick="scr('rules')">📖 CARA BERMAIN</button>
+  </div>
+  <div id="rules" class="box" style="text-align:left">
+    <h3 style="margin:0 0 10px 0;color:#e2b714;text-align:center">📖 Cara Bermain Radius Chess</h3>
+    <ul style="padding-left:18px;font-size:13px;line-height:1.5;color:#ddd;margin:0 0 14px 0">
+      <li><b>Papan Polos:</b> Tanpa kotak, ukur jarak & sudut dengan cermat.</li>
+      <li><b>Benteng:</b> Langkah pertama <b>wajib lurus</b> ke belakang garis tengah, giliran berikutnya bebas lurus.</li>
+      <li><b>Raja & Pion:</b> Maksimal <b>1 cm</b> (lingkaran hijau). Pion maju lurus, makan miring.</li>
+      <li><b>Kuda, Gajah & Ratu:</b> Kuda huruf L (titik hijau), Gajah diagonal, Ratu lurus/diagonal.</li>
+      <li><b>Tanpa Peringatan Skak:</b> Lengah sedikit, Raja langsung bisa dimakan!</li>
+    </ul>
+    <button class="btn-go" onclick="scr('title')">MENGERTI</button>
+  </div>
+  <div id="setup" class="box">
+    <h3 style="margin:0 0 12px 0;color:#e2b714">Pengaturan Bermain</h3>
+    <select id="mode"><option value="bot">🤖 Lawan Bot AI</option><option value="pvp">👥 Main Berdua (1 Layar)</option></select>
+    <select id="side"><option value="bottom">♔ Putih (Bawah)</option><option value="top">♚ Hitam (Atas)</option></select>
+    <select id="time"><option value="60">1 Menit</option><option value="180" selected>3 Menit</option><option value="300">5 Menit</option><option value="0">Tanpa Waktu</option></select>
+    <button class="btn-go" id="startBtn">MULAI PERTANDINGAN</button>
+    <button class="btn-sec" onclick="scr('title')">← Kembali</button>
+  </div>
+  <div id="game">
+    <div id="bTop" class="bar"><span id="nTop">♚ Hitam</span><b id="tTop">03:00</b></div>
+    <canvas id="c" width="460" height="460"></canvas>
+    <div id="bBot" class="bar"><span id="nBot">♔ Putih</span><b id="tBot">03:00</b></div>
+    <div id="msg">Radius Chess — Geser bidak untuk bermain!</div>
+    <button class="btn-sec" style="width:auto;padding:6px 14px" onclick="clearInterval(iv);scr('setup')">⚙️ Pengaturan</button>
+  </div>
+<script>
+const c=document.getElementById('c'), ctx=c.getContext('2d'), msg=document.getElementById('msg');
+const W=460, H=460, MID=230, R=19, CM=35;
+const IC={bottom:{raja:'♔',ratu:'♕',benteng:'♖',gajah:'♗',kuda:'♘',pion:'♙'}, top:{raja:'♚',ratu:'♛',benteng:'♜',gajah:'♝',kuda:'♞',pion:'♟'}};
+const KN=[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]], VAL={raja:99,ratu:9,benteng:5,gajah:3,kuda:3,pion:1};
+let pcs=[], turn='bottom', drag=null, sx=0, sy=0, aud=null, lim=180, tB=180, tT=180, iv=null, over=false, vsBot=true, mySide='bottom';
+
+function scr(id){ ['title','rules','setup','game'].forEach(s=>document.getElementById(s).style.display='none'); document.getElementById(id).style.display=id==='game'?'flex':'block'; }
+function sfx(t){
+  if(!aud) aud=new(window.AudioContext||window.webkitAudioContext)();
+  if(aud.state==='suspended') aud.resume();
+  const n=aud.currentTime, o=aud.createOscillator(), g=aud.createGain(); o.connect(g); g.connect(aud.destination);
+  o.type=t==='cap'?'sawtooth':'triangle'; o.frequency.setValueAtTime(t==='win'?523:(t==='cap'?160:220),n);
+  o.frequency.exponentialRampToValueAtTime(t==='win'?880:50,n+0.12); g.gain.setValueAtTime(0.35,n); g.gain.exponentialRampToValueAtTime(0.01,n+0.13); o.start(n); o.stop(n+0.14);
+}
+const fmt=s=>lim===0?"∞":`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+const kPts=(x,y)=>KN.map(([ox,oy])=>({x:x+ox*CM,y:y+oy*CM})).filter(p=>p.x>=20&&p.x<=W-20&&p.y>=20&&p.y<=H-20);
+const clamp=(x,y)=>({x:Math.max(20,Math.min(W-20,x)),y:Math.max(20,Math.min(H-20,y))});
+document.getElementById('startBtn').onclick=()=>{
+  vsBot=document.getElementById('mode').value==='bot'; mySide=document.getElementById('side').value;
+  lim=+document.getElementById('time').value; tB=tT=lim; over=false; turn='bottom';
+  document.getElementById('nBot').textContent=mySide==='bottom'?'♔ Putih (Kamu)':(vsBot?'♔ Putih (Bot AI)':'♔ Putih');
+  document.getElementById('nTop').textContent=mySide==='top'?'♚ Hitam (Kamu)':(vsBot?'♚ Hitam (Bot AI)':'♚ Hitam');
+  scr('game');
+  pcs=[
+    {id:1,t:'benteng',o:'bottom',x:95,y:395,d:0},{id:2,t:'ratu',o:'bottom',x:175,y:395},{id:3,t:'raja',o:'bottom',x:285,y:395},
+    {id:4,t:'kuda',o:'bottom',x:365,y:395},{id:5,t:'gajah',o:'bottom',x:230,y:335},{id:6,t:'pion',o:'bottom',x:285,y:280},
+    {id:7,t:'benteng',o:'top',x:95,y:65,d:0},{id:8,t:'ratu',o:'top',x:175,y:65},{id:9,t:'raja',o:'top',x:285,y:65},
+    {id:10,t:'kuda',o:'top',x:365,y:65},{id:11,t:'gajah',o:'top',x:230,y:125},{id:12,t:'pion',o:'top',x:285,y:180}
+  ];
+  ui(); draw(); clearInterval(iv);
+  if(lim>0) iv=setInterval(()=>{ if(over)return; if(turn==='bottom'){if(--tB<=0)end('Hitam MENANG!');}else{if(--tT<=0)end('Putih MENANG!');} ui(); },1000);
+  if(vsBot && turn!==mySide) setTimeout(botMove,600);
+};
+function end(txt){ over=true; clearInterval(iv); sfx('win'); msg.textContent=txt; setTimeout(()=>alert(txt),100); }
+function ui(){ document.getElementById('tBot').textContent=fmt(tB); document.getElementById('tTop').textContent=fmt(tT); document.getElementById('bBot').classList.toggle('on',turn==='bottom'); document.getElementById('bTop').classList.toggle('on',turn==='top'); }
+function draw(){
+  ctx.clearRect(0,0,W,H); ctx.beginPath(); ctx.moveTo(0,MID); ctx.lineTo(W,MID); ctx.strokeStyle='#222'; ctx.lineWidth=4; ctx.stroke();
+  if(drag){
+    if(drag.t==='raja'||drag.t==='pion'){ctx.beginPath();ctx.arc(sx,sy,CM,0,7);ctx.fillStyle='rgba(129,182,76,0.25)';ctx.fill();}
+    else if(drag.t==='kuda') kPts(sx,sy).forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,8,0,7);ctx.fillStyle='rgba(129,182,76,0.5)';ctx.fill();});
+    ctx.beginPath(); ctx.setLineDash([5,5]); ctx.moveTo(sx,sy); ctx.lineTo(drag.x,drag.y); ctx.strokeStyle='#81b64c'; ctx.lineWidth=2; ctx.stroke(); ctx.setLineDash([]);
+  }
+  pcs.forEach(p=>{ ctx.save(); ctx.translate(p.x,p.y); ctx.beginPath(); ctx.arc(0,0,R,0,7); ctx.fillStyle=p.o==='bottom'?'#fff':'#2b2b2b'; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle='#000'; ctx.stroke(); ctx.font='24px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=p.o==='bottom'?'#111':'#f5f5f5'; ctx.fillText(IC[p.o][p.t],0,2); ctx.restore(); });
+}
+function finishTurn(p){
+  if(p.t==='benteng'&&!p.d){p.y=p.o==='bottom'?MID+22:MID-22; p.d=1; msg.textContent='Benteng ke garis tengah!';} else msg.textContent=`${p.o==='bottom'?'Putih':'Hitam'}: ${p.t.toUpperCase()} melangkah.`;
+  let cap=0, win=0;
+  for(let i=pcs.length-1;i>=0;i--) if(pcs[i].id!==p.id&&pcs[i].o!==p.o&&Math.hypot(p.x-pcs[i].x,p.y-pcs[i].y)<R*1.4){ if(pcs[i].t==='raja')win=1; pcs.splice(i,1); cap=1; break; }
+  if(win){draw(); end(`SKAKMAT! ${turn==='bottom'?'Putih':'Hitam'} MENANG!`); return;}
+  sfx(cap?'cap':'move'); turn=turn==='bottom'?'top':'bottom'; ui(); draw();
+  if(vsBot&&!over&&turn!==mySide) setTimeout(botMove,600);
+}
+function botMove(){
+  if(over)return; const mine=pcs.filter(p=>p.o===turn), opp=pcs.filter(p=>p.o!==turn), dir=turn==='bottom'?-1:1; let mvs=[];
+  mine.forEach(p=>{
+    let cds=[];
+    if(p.t==='benteng'&&!p.d) cds.push({x:p.x,y:p.o==='bottom'?MID+22:MID-22});
+    else if(p.t==='raja') for(let a=0;a<6.28;a+=0.8) cds.push(clamp(p.x+Math.cos(a)*CM,p.y+Math.sin(a)*CM));
+    else if(p.t==='pion'){cds.push(clamp(p.x,p.y+dir*CM));cds.push(clamp(p.x+CM*0.7,p.y+dir*CM*0.7));cds.push(clamp(p.x-CM*0.7,p.y+dir*CM*0.7));}
+    else if(p.t==='kuda') cds=kPts(p.x,p.y);
+    else{ const ds=p.t==='benteng'?[[1,0],[-1,0],[0,1],[0,-1]]:(p.t==='gajah'?[[1,1],[1,-1],[-1,1],[-1,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]); ds.forEach(([dx,dy])=>{for(let s=45;s<=360;s+=45)cds.push(clamp(p.x+dx*s,p.y+dy*s));}); }
+    cds.forEach(pt=>{
+      if(Math.hypot(pt.x-p.x,pt.y-p.y)<10 || mine.some(m=>m.id!==p.id&&Math.hypot(pt.x-m.x,pt.y-m.y)<R*1.3)) return;
+      let sc=Math.random()*2+(pt.y-p.y)*dir*0.02; opp.forEach(o=>{if(Math.hypot(pt.x-o.x,pt.y-o.y)<R*1.35)sc+=VAL[o.t]*10;});
+      if(p.t==='raja')sc-=1.5; mvs.push({p,x:pt.x,y:pt.y,sc});
+    });
+  });
+  mvs.sort((a,b)=>b.sc-a.sc); if(mvs.length){const b=mvs[0]; b.p.x=b.x; b.p.y=b.y; finishTurn(b.p);}
+}
+const pos=e=>{const r=c.getBoundingClientRect(),t=e.touches?e.touches[0]:e;return{x:(t.clientX-r.left)*(W/r.width),y:(t.clientY-r.top)*(H/r.height)};};
+c.onmousedown=c.ontouchstart=e=>{ if(over||(vsBot&&turn!==mySide))return; const p=pos(e); for(let i=pcs.length-1;i>=0;i--) if(Math.hypot(p.x-pcs[i].x,p.y-pcs[i].y)<=R+4){ if(pcs[i].o!==turn){msg.textContent='Bukan giliranmu!';return;} drag=pcs[i]; sx=drag.x; sy=drag.y; draw(); break; } };
+c.onmousemove=c.ontouchmove=e=>{
+  if(!drag||over)return; e.preventDefault(); const p=pos(e), dx=p.x-sx, dy=p.y-sy; let tx=p.x, ty=p.y;
+  if(drag.t==='raja'){const d=Math.hypot(dx,dy);if(d>CM){const a=Math.atan2(dy,dx);tx=sx+Math.cos(a)*CM;ty=sy+Math.sin(a)*CM;}}
+  else if(drag.t==='pion'){const dir=drag.o==='bottom'?-1:1,d=Math.min(CM,Math.max(0,dy*dir));if(Math.abs(dx)>12){tx=sx+(dx>0?d*0.7:-d*0.7);ty=sy+dir*d*0.7;}else{tx=sx;ty=sy+dir*d;}}
+  else if(drag.t==='benteng'){if(!drag.d){tx=sx;ty=drag.o==='bottom'?Math.min(sy,Math.max(MID+22,p.y)):Math.max(sy,Math.min(MID-22,p.y));}else if(Math.abs(dx)>Math.abs(dy)){tx=p.x;ty=sy;}else{tx=sx;ty=p.y;}}
+  else if(drag.t==='gajah'){const d=Math.max(Math.abs(dx),Math.abs(dy));tx=sx+(dx>=0?d:-d);ty=sy+(dy>=0?d:-d);}
+  else if(drag.t==='ratu'){if(Math.abs(Math.abs(dx)-Math.abs(dy))<Math.max(Math.abs(dx),Math.abs(dy))*0.4){const d=Math.max(Math.abs(dx),Math.abs(dy));tx=sx+(dx>=0?d:-d);ty=sy+(dy>=0?d:-d);}else if(Math.abs(dx)>Math.abs(dy)){tx=p.x;ty=sy;}else{tx=sx;ty=p.y;}}
+  else if(drag.t==='kuda'){let b={x:sx,y:sy},m=1e9;kPts(sx,sy).forEach(pt=>{const d=Math.hypot(p.x-pt.x,p.y-pt.y);if(d<m){m=d;b=pt;}});tx=b.x;ty=b.y;}
+  const cl=clamp(tx,ty); drag.x=cl.x; drag.y=cl.y; draw();
+};
+window.onmouseup=window.ontouchend=()=>{if(!drag||over)return; const p=drag; drag=null; if(Math.hypot(p.x-sx,p.y-sy)<8){p.x=sx;p.y=sy;draw();return;} finishTurn(p);};
+</script>
+</body>
+</html>
